@@ -1,25 +1,13 @@
 name: Tauri Build & Release
 
+# 临时分支：仅用于为启动页功能分支生成未签名的 Windows 测试安装包。
 on:
-    # 发版仅由推标签触发；dispatch 只做验证构建，不再保留易误发的 release 开关
     workflow_dispatch:
-    push:
-        tags:
-            - 'v*'
 
 jobs:
-    build-tauri:
-        # 旧库只允许手动验证构建，兼容过渡 Release 使用新库已签名产物，不重复构建。
-        if: github.event_name == 'workflow_dispatch' || github.repository == 'raclen/AnhePlayer-Desktop'
-        permissions:
-            contents: write
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - platform: 'windows-latest'
-
-        runs-on: ${{ matrix.platform }}
+    package-windows:
+        runs-on: windows-latest
+        timeout-minutes: 60
         env:
             ANHE_WMA_REQUIRED: '1'
         steps:
@@ -34,7 +22,6 @@ jobs:
             - name: Setup MSYS2 build tools
               uses: msys2/setup-msys2@v2
               with:
-                  # 只使用 MSYS make，继承 MSVC 环境；禁止引入 MinGW 的 GNU link。
                   msystem: MSYS
                   path-type: inherit
                   install: make diffutils curl tar xz
@@ -44,14 +31,6 @@ jobs:
               run: |
                   bash native/wma/build.sh windows-x64
                   bash native/wma/smoke.sh windows-x64
-
-            - name: Archive corresponding WMA source for release
-              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-              shell: msys2 {0}
-              run: |
-                  mkdir -p wma-source
-                  bash native/wma/build.sh source wma-source/anhe-wma-source-ffmpeg-8.1.4.tar.xz
-                  test -s wma-source/anhe-wma-source-ffmpeg-8.1.4.tar.xz
 
             - name: Setup pnpm
               uses: pnpm/action-setup@v4
@@ -63,17 +42,6 @@ jobs:
               with:
                   node-version: 22
                   cache: 'pnpm'
-
-            - name: Verify release/version.json matches tag
-              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-              shell: bash
-              run: |
-                  EXPECTED="${GITHUB_REF_NAME#v}"
-                  ACTUAL=$(node -p "require('./release/version.json').version")
-                  if [ "$EXPECTED" != "$ACTUAL" ]; then
-                    echo "::error::release/version.json 的 version ($ACTUAL) 与标签 ($EXPECTED) 不一致，请先更新 release/version.json 再打标签"
-                    exit 1
-                  fi
 
             - name: Install Rust stable
               uses: dtolnay/rust-toolchain@stable
@@ -88,28 +56,8 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
 
-            - name: Run non-UI regression tests
-              run: node --test scripts/updater-manifest.test.mjs scripts/desktop-paths.test.cjs scripts/hls-playback.test.cjs scripts/lx-worker.test.cjs scripts/mp3-stream.test.cjs scripts/playback-recovery.test.cjs scripts/radio-sources.test.cjs scripts/wma-transcode.test.cjs scripts/audio-fade.test.cjs scripts/global-shortcut.test.cjs scripts/cache-maintenance.test.cjs scripts/cache-bridge.test.cjs scripts/plugin-update-alerts.test.cjs
-
-            - name: Verify updater signing configuration
-              env:
-                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-              run: |
-                  if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
-                    throw '缺少 TAURI_SIGNING_PRIVATE_KEY，请先配置应用更新签名密钥'
-                  }
-                  node -e "const c = require('./src-tauri/tauri.conf.json'); if (!c.plugins.updater.pubkey) throw new Error('缺少 updater.pubkey，禁止构建不可验证的更新包')"
-
-            - name: Generate release notes from version.json
-              id: release_notes
-              run: node ./scripts/gen-release-notes.mjs
-
             - name: Pre-seed bundler tools
-              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
               shell: pwsh
-              # GitHub Release 下载偶发 504，会让 NSIS/WiX 下载拖垮整轮打包。
-              # 这里改用 gh 的 API 通道预置工具包到 bundler 缓存目录（%LOCALAPPDATA%\tauri），
-              # 命中缓存后打包器会跳过下载；预置失败则退回打包器直连，不阻断构建。
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
@@ -136,99 +84,23 @@ jobs:
                     Write-Warning "打包工具预置失败，退回打包器直连：$_"
                   }
 
-            - name: Build Tauri App
-              # Tauri/cargo 使用默认 PowerShell 的 MSVC PATH，不在 MSYS2 shell 中运行。
-              uses: tauri-apps/tauri-action@v0
-              env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-              with:
-                  # 仅标签构建创建 Release；dispatch 构建只出 artifact，避免误建 master 标签/发布
-                  tagName: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-                  releaseName: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && format('AnhePlayer {0}', github.ref_name) || '' }}
-                  releaseBody: ${{ steps.release_notes.outputs.updater_notes }}
-                  # 安装包、签名和清单全部校验成功后，再由最后一步公开。
-                  releaseDraft: true
-                  prerelease: false
-                  # tauri-action 的有效输入名为 includeUpdaterJson（默认 true），
-                  # 旧写法 uploadUpdaterJson 会被忽略并产生未知输入警告
-                  includeUpdaterJson: true
-                  updaterJsonPreferNsis: true
-                  # dispatch 验证构建跳过打包：NSIS 需要从 GitHub Releases 下载，
-                  # 该外部依赖一旦 504 就会吞掉整轮编译成果；标签发版仍完整打包。
-                  args: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && '--bundles nsis,msi' || '--no-bundle' }}
+            - name: Build Windows installers (unsigned)
+              run: pnpm tauri:build --ci --bundles nsis,msi --config src-tauri/tauri.preview.conf.json
 
-            - name: Verify signed updater artifacts
-              # dispatch 构建不产出安装包，签名校验只对标签发版有意义
-              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-              run: node ./scripts/verify-updater-assets.mjs "$env:GITHUB_REPOSITORY"
-
-            - name: Upload Windows Artifacts
-              uses: actions/upload-artifact@v4
-              # dispatch 验证构建即使卡在 NSIS 等外部下载失败，也要把已编译的 exe 传上来；
-              # 标签发版仍由后续 Publish 步骤保证产物完整。
-              if: always() && matrix.platform == 'windows-latest'
-              with:
-                  name: AnhePlayer-Tauri-Windows
-                  path: |
-                      src-tauri/target/release/bundle/nsis/*.exe
-                      src-tauri/target/release/bundle/nsis/*.sig
-                      src-tauri/target/release/bundle/msi/*.msi
-                      src-tauri/target/release/bundle/msi/*.sig
-                      src-tauri/target/release/*.exe
-                  if-no-files-found: warn
-
-            - name: Upload corresponding WMA source
-              if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-              uses: actions/upload-artifact@v4
-              with:
-                  name: AnhePlayer-WMA-Source
-                  path: wma-source/anhe-wma-source-ffmpeg-8.1.4.tar.xz
-                  if-no-files-found: error
-
-    build-linux-macos:
-        if: github.repository == 'raclen/AnhePlayer-Desktop' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        permissions:
-            contents: read
-        uses: ./.github/workflows/tauri-desktop-preview.yml
-        with:
-            signed-updates: true
-        secrets:
-            updater-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-            updater-password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-
-    publish:
-        if: github.repository == 'raclen/AnhePlayer-Desktop' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        needs: [build-tauri, build-linux-macos]
-        permissions:
-            contents: write
-        runs-on: ubuntu-24.04
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: 22
-            - uses: actions/download-artifact@v4
-              with:
-                  path: desktop-release-assets
-            - name: Install signature verifier
-              run: sudo apt-get update && sudo apt-get install -y minisign
-            - name: Verify packages and generate desktop and legacy updater manifests
-              run: node scripts/build-desktop-updater-manifest.mjs desktop-release-assets "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
-            - name: Save legacy bridge manifest for approved manual synchronization
-              uses: actions/upload-artifact@v4
-              with:
-                  name: AnhePlayer-Legacy-Bridge-${{ github.ref_name }}
-                  path: latest-legacy.json
-                  if-no-files-found: error
-            - name: Upload verified artifacts to draft and publish
-              env:
-                  GH_TOKEN: ${{ github.token }}
+            - name: Collect installers
+              shell: bash
               run: |
-                  test "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft)" = true
-                  source_archive=desktop-release-assets/AnhePlayer-WMA-Source/anhe-wma-source-ffmpeg-8.1.4.tar.xz
-                  test -s "$source_archive"
-                  gh release upload "$GITHUB_REF_NAME" latest.json desktop-release-assets/AnhePlayer-Preview-*/* "$source_archive" --clobber
-                  node scripts/gen-release-notes.mjs
-                  gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md --draft=false --latest
+                  shopt -s nullglob
+                  mkdir -p desktop-installers
+                  for file in src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi; do
+                    cp "$file" desktop-installers/
+                  done
+                  ls -la desktop-installers
+                  test "$(ls -1 desktop-installers | wc -l)" -ge 2
+
+            - name: Upload Windows installers
+              uses: actions/upload-artifact@v4
+              with:
+                  name: AnhePlayer-Windows-Installers
+                  path: desktop-installers/*
+                  if-no-files-found: error
