@@ -26,7 +26,7 @@ jobs:
             matrix:
                 include:
                     # 正式包与内测均使用 ARM runner，实际执行 macOS arm64 WMA 冒烟。
-                    - runner: macos-latest
+                    - runner: macos-26
                       target: aarch64-apple-darwin
                       wma-target: macos-arm64
                       bundle: dmg
