@@ -136,6 +136,8 @@ interface _IAppConfig {
     'customize.hiddenNavDefaultsApplied': boolean;
     /** 定制：关闭全站模糊（性能模式），移除 backdrop-filter 合成层并归零 blur token */
     'customize.reduceBlur': boolean;
+    /** 定制：启动时展示品牌启动画面，初始化完成后自动进入主界面 */
+    'customize.showSplashScreen': boolean;
 
     /** 恢复歌单时行为 */
     'backup.resumeBehavior': 'append' | 'overwrite';

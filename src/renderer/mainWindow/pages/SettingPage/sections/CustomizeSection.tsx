@@ -11,7 +11,7 @@ import { resolveStartupPage, STARTUP_PAGE_OPTIONS } from '@renderer/mainWindow/r
 /**
  * 定制设置
  *
- * 配置项：customize.brandName、customize.startupPage、customize.reduceBlur
+ * 配置项：customize.brandName、customize.startupPage、customize.showSplashScreen、customize.reduceBlur
  * 品牌名为空时回退默认名称；侧边栏入口显隐已移至「扩展功能」。
  */
 export function CustomizeSection() {
@@ -19,6 +19,7 @@ export function CustomizeSection() {
 
     const brandName = useBufferedConfigInput('customize.brandName');
     const [startupPage, setStartupPage] = useConfigValue('customize.startupPage');
+    const [showSplashScreen, setShowSplashScreen] = useConfigValue('customize.showSplashScreen');
     const [reduceBlur, setReduceBlur] = useConfigValue('customize.reduceBlur');
 
     return (
@@ -50,6 +51,17 @@ export function CustomizeSection() {
                             label: t(labelKey),
                         }))}
                         onChange={(value) => setStartupPage(resolveStartupPage(value))}
+                    />
+                }
+            />
+            <SettingRow
+                label={t('settings.customize.show_splash_label')}
+                description={t('settings.customize.show_splash_desc')}
+                control={
+                    <Toggle
+                        checked={showSplashScreen !== false}
+                        onChange={setShowSplashScreen}
+                        aria-label={t('settings.customize.show_splash_label')}
                     />
                 }
             />

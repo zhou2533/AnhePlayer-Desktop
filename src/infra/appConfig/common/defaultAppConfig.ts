@@ -53,6 +53,8 @@ const defaultAppConfig: IAppConfig = {
     'customize.hiddenNavDefaultsApplied': false,
     // 默认保留模糊观感；开启后走 global.scss 的 :root.no-blur 降级
     'customize.reduceBlur': false,
+    // 启动时展示品牌启动画面，初始化完成后自动淡出
+    'customize.showSplashScreen': true,
     // 默认直连；用户可在设置 → 网络里手动填写 HTTP 代理
     'network.proxy.enabled': false,
     'network.proxy.host': '',

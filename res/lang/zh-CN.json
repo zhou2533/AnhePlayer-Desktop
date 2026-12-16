@@ -96,6 +96,13 @@
         "download_link": "下载地址 {{index}}",
         "read_more": "阅读更多"
     },
+    "splash": {
+        "tagline": "纯净音乐 · 随心播放",
+        "stage_config": "正在初始化配置…",
+        "stage_services": "正在加载核心服务与音源…",
+        "stage_player": "正在恢复播放状态…",
+        "stage_ready": "准备就绪"
+    },
     "search": {
         "placeholder": "搜索歌曲、歌手、专辑...",
         "history": "搜索历史",
@@ -787,9 +794,11 @@
             "restart": "重启应用生效"
         },
         "customize": {
-            "subtitle": "自定义品牌名称、启动页与界面效果",
+            "subtitle": "自定义品牌名称、启动页、启动画面与界面效果",
             "startup_page_label": "启动页",
             "startup_page_desc": "下次启动播放器时打开的页面",
+            "show_splash_label": "显示启动画面",
+            "show_splash_desc": "启动时展示品牌启动画面，初始化完成后自动进入主界面",
             "brand_name_label": "左上角名称",
             "brand_name_desc": "自定义侧边栏顶部的品牌名称，留空使用默认「Anhe」",
             "reduce_blur_label": "减少模糊",

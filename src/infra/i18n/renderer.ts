@@ -63,6 +63,10 @@ class I18n {
         return true;
     }
 
+    public isInitialized() {
+        return i18nInstance.isInitialized;
+    }
+
     public getLangNames() {
         return defaultAtomStore.get(langNamesAtom);
     }

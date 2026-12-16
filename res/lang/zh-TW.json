@@ -62,6 +62,13 @@
         "download_link": "下載地址 {{index}}",
         "read_more": "閱讀更多"
     },
+    "splash": {
+        "tagline": "純淨音樂 · 隨心播放",
+        "stage_config": "正在初始化設定…",
+        "stage_services": "正在載入核心服務與音源…",
+        "stage_player": "正在恢復播放狀態…",
+        "stage_ready": "準備就緒"
+    },
     "search": {
         "placeholder": "搜尋歌曲、歌手、專輯...",
         "history": "搜尋歷史",

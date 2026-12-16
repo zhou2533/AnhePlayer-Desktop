@@ -29,6 +29,12 @@ import { setupCommandHandlers } from '@renderer/mainWindow/core/commandHandlers'
 import { setupDesktopLyricController } from '@renderer/mainWindow/core/desktopLyricController';
 import { setupTrayPlayback } from '@renderer/mainWindow/core/trayPlayback';
 import { setupWindowChrome } from '@renderer/mainWindow/core/windowChrome';
+import {
+    applySplashPreference,
+    setSplashStage,
+    updateSplashMeta,
+} from '@renderer/mainWindow/core/splash';
+import { whenGlobalContextReady } from '@infra/tauriBridge/bridges/globalContext';
 import { syncKV } from '@renderer/common/kvStore';
 import { setupAppearance } from '@renderer/common/appearance';
 import { logPlayback } from '@renderer/mainWindow/core/trackPlayer/diagnostics';
@@ -50,11 +56,23 @@ function migrateLegacyKVKeys(): void {
 }
 
 export default async function bootstrapMainWindow(): Promise<void> {
+    setSplashStage('config', 8);
+
     // Phase 0: 窗口外观状态（最大化 / 全屏时关闭圆角），越早订阅越好
     setupWindowChrome();
 
     // Phase 1: appConfig 必须最先初始化
     await appConfig.setup();
+
+    // 启动画面：同步开关偏好（关闭时立即移除启动层），并更新品牌名与版本号
+    applySplashPreference(appConfig);
+    updateSplashMeta({
+        brandName: appConfig.getConfigByKey('customize.brandName'),
+        version: globalContext.appVersion,
+    });
+    void whenGlobalContextReady().then(() => {
+        updateSplashMeta({ version: globalContext.appVersion });
+    });
 
     // Phase 1.2: 外观降级开关（减少模糊），越早应用越好，避免首帧闪一次模糊
     setupAppearance({ appConfig });
@@ -64,6 +82,7 @@ export default async function bootstrapMainWindow(): Promise<void> {
     migrateLegacyKVKeys();
 
     // Phase 2: 无相互依赖的模块并行初始化
+    setSplashStage('services', 22);
     await Promise.all([
         i18n.setup(),
         themePack.setup(),
@@ -85,10 +104,12 @@ export default async function bootstrapMainWindow(): Promise<void> {
     setupDesktopLyricController();
 
     // Phase 4: trackPlayer 依赖 pluginManager + musicSheet（恢复状态时需要获取音源）
+    setSplashStage('player', 72);
     await trackPlayer.setup();
 
     // Phase 4.5: 托盘播放控制只读 trackPlayer 状态，复用既有 appSync 指令。
     setupTrayPlayback();
+    setSplashStage('ready', 92);
 
     // Phase 5: 非播放器相关的 command handler
     setupCommandHandlers();

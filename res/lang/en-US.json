@@ -62,6 +62,13 @@
         "download_link": "Download {{index}}",
         "read_more": "Read more"
     },
+    "splash": {
+        "tagline": "Pure music, play at will",
+        "stage_config": "Initializing configuration…",
+        "stage_services": "Loading services and music sources…",
+        "stage_player": "Restoring playback…",
+        "stage_ready": "Ready"
+    },
     "search": {
         "placeholder": "Search songs, artists, albums...",
         "history": "Search History",

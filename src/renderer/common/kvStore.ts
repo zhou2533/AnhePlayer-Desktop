@@ -36,6 +36,8 @@ export interface ISyncKVSchema {
     'plugin.dismissedUpdateAlerts': Record<string, string>;
     /** 旧版数据迁移是否已完成（无论用户选择迁移或跳过，均标记为 true） */
     'migration.v1Completed': boolean;
+    /** 启动画面开关镜像：供 mainWindow.html 首帧同步读取，避免关闭后仍闪现启动页 */
+    'app.showSplashScreen': boolean;
 }
 
 /** 异步 KV Schema（IndexedDB） */

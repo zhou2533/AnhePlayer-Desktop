@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router';
 
 import bootstrapMainWindow from '../bootstrap/mainWindow';
 import { applyPlatformTag } from '@renderer/common/appearance';
+import { dismissSplash, removeSplashImmediately } from './core/splash';
 import router from './router';
 
 document.body.dataset.window = 'main';
@@ -20,27 +21,12 @@ if (!container) {
 const root = createRoot(container);
 let appMounted = false;
 
-// 先显示启动状态，再执行可能包含磁盘/网络 IPC 的 bootstrap，避免长时间白屏。
-root.render(
-    <div
-        style={{
-            display: 'grid',
-            placeItems: 'center',
-            height: '100vh',
-            // 使用主题 token，默认值与旧硬编码值一致，浅色主题下不会先闪深色
-            background: 'var(--color-bg-base, #121212)',
-            // 启动占位层铺满窗口，需跟随窗口圆角，不能先把透明四角涂成直角
-            borderRadius: 'var(--window-radius, 12px)',
-            color: 'var(--color-text-secondary, #a1a1aa)',
-            fontFamily: 'var(--font-family, "Segoe UI", sans-serif)',
-            fontSize: 14,
-        }}
-    >
-        正在启动 AnhePlayer…
-    </div>,
-);
+// 首帧启动画面由 mainWindow.html 内联渲染，这里在 bootstrap 完成后才挂载主界面。
+// #root 的底色与圆角由 mainWindow.html 的样式提供，避免白屏和透明四角漏出。
 
 function renderErrorFallback(error: any, mode: 'error' | 'timeout' = 'error') {
+    // 启动失败时立即撤掉启动层，保证错误页和重试按钮可见
+    removeSplashImmediately();
     const errorMsg =
         error instanceof Error ? `${error.name}: ${error.message}\n${error.stack}` : String(error);
     const isTimeout = mode === 'timeout';
@@ -133,6 +119,12 @@ bootstrapMainWindow()
                 <RouterProvider router={router} />
             </React.StrictMode>,
         );
+        // 等主界面完成首帧绘制后再淡出启动层，避免启动层先消失造成空窗闪烁
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                void dismissSplash();
+            });
+        });
     })
     .catch((err) => {
         clearTimeout(bootstrapTimeoutTimer);
