@@ -25,12 +25,8 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - runner: ubuntu-24.04
-                      target: x86_64-unknown-linux-gnu
-                      wma-target: linux-x64
-                      bundle: deb
                     # 正式包与内测均使用 ARM runner，实际执行 macOS arm64 WMA 冒烟。
-                    - runner: macos-15
+                    - runner: macos-14
                       target: aarch64-apple-darwin
                       wma-target: macos-arm64
                       bundle: dmg
