@@ -28,17 +28,20 @@ import { tauriInvoke, tauriEmit, tauriListen } from '../ipc';
 const THEME_SWITCHED_EVENT = 'themepack-theme-switched';
 
 /** 打包内联的主题资源（?raw 字符串） */
-const builtinRawFiles = import.meta.glob('/res/builtin-themes/*/*.{json,css,svg,html}', {
+const builtinRawFiles = import.meta.glob('../../../../res/builtin-themes/*/*.{json,css,svg,html}', {
     query: '?raw',
     import: 'default',
     eager: true,
 }) as Record<string, string>;
 
-const curatedRawFiles = import.meta.glob('/res/theme-store/curated/*/*.{json,css,svg,html}', {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-}) as Record<string, string>;
+const curatedRawFiles = import.meta.glob(
+    '../../../../res/theme-store/curated/*/*.{json,css,svg,html}',
+    {
+        query: '?raw',
+        import: 'default',
+        eager: true,
+    },
+) as Record<string, string>;
 
 // ─── 打包主题的分组索引 ───
 

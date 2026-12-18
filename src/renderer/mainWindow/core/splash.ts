@@ -2,7 +2,7 @@
  * 启动画面（Splash）控制器
  *
  * 首帧结构由 mainWindow.html 内联渲染，本模块负责：
- * - 同步配置开关到 localStorage 镜像，供下次启动首帧决定是否跳过启动页
+ * - 同步配置开关与品牌名到 localStorage 镜像，供下次启动首帧直接应用
  * - 更新品牌名、标语、版本号、启动阶段文案与进度
  * - 初始化完成后按最短展示时长平滑淡出并移除启动层
  */
@@ -16,6 +16,7 @@ const SPLASH_MIN_VISIBLE_MS = 600;
 const SPLASH_LEAVE_MS = 320;
 const DEFAULT_BRAND_NAME = 'AnhePlayer';
 const DEFAULT_TAGLINE = '纯净音乐 · 随心播放';
+const DEFAULT_PROGRESS_LABEL = '启动进度';
 
 const STAGE_KEY_MAP: Record<SplashStage, string> = {
     config: 'splash.stage_config',
@@ -59,6 +60,20 @@ function prefersReducedMotion(): boolean {
     );
 }
 
+function normalizeBrandName(value: string | null | undefined): string {
+    return value?.trim() || DEFAULT_BRAND_NAME;
+}
+
+function cacheBrandName(value: string | null | undefined): string {
+    const brand = normalizeBrandName(value);
+    try {
+        syncKV.set('app.showSplashBrandName', brand);
+    } catch {
+        // localStorage 不可用时忽略首帧缓存，仅影响下次启动首帧品牌名
+    }
+    return brand;
+}
+
 function updateProgress(el: HTMLElement, value: number) {
     const clamped = Math.max(0, Math.min(100, value));
     const fill = el.querySelector<HTMLElement>('.app-splash__progress-fill');
@@ -76,11 +91,19 @@ function refreshTagline(el: HTMLElement) {
     if (tagline.textContent !== next) tagline.textContent = next;
 }
 
+function refreshProgressLabel(el: HTMLElement) {
+    const progress = el.querySelector<HTMLElement>('.app-splash__progress');
+    if (!progress) return;
+    const next = translate('splash.progress_label', DEFAULT_PROGRESS_LABEL);
+    if (progress.getAttribute('aria-label') !== next) progress.setAttribute('aria-label', next);
+}
+
 /** 根据配置开关决定是否展示启动页，并保持 localStorage 镜像与配置同步 */
 export function applySplashPreference(appConfig: IAppConfigReader): boolean {
     const sync = (): boolean => {
         const enabled = appConfig.getConfigByKey('customize.showSplashScreen') !== false;
         syncKV.set('app.showSplashScreen', enabled);
+        cacheBrandName(appConfig.getConfigByKey('customize.brandName'));
         document.documentElement.classList.toggle('splash-disabled', !enabled);
         if (!enabled) removeSplashImmediately();
         return enabled;
@@ -89,6 +112,9 @@ export function applySplashPreference(appConfig: IAppConfigReader): boolean {
     const enabled = sync();
     appConfig.onConfigUpdated((patch) => {
         if ('customize.showSplashScreen' in patch) sync();
+        if ('customize.brandName' in patch) {
+            updateSplashMeta({ brandName: appConfig.getConfigByKey('customize.brandName') });
+        }
     });
     return enabled;
 }
@@ -96,14 +122,15 @@ export function applySplashPreference(appConfig: IAppConfigReader): boolean {
 /** 更新启动页展示的品牌名、版本号（未传的字段保持不变） */
 export function updateSplashMeta(meta: { brandName?: string | null; version?: string }): void {
     const el = getSplash();
-    if (!el) return;
-
     if (meta.brandName !== undefined) {
-        const brand = meta.brandName?.trim() || DEFAULT_BRAND_NAME;
-        const brandEl = el.querySelector<HTMLElement>('#app-splash-brand');
-        if (brandEl) brandEl.textContent = brand;
-        el.setAttribute('aria-label', brand);
+        const brand = cacheBrandName(meta.brandName);
+        if (el) {
+            const brandEl = el.querySelector<HTMLElement>('#app-splash-brand');
+            if (brandEl) brandEl.textContent = brand;
+            el.setAttribute('aria-label', brand);
+        }
     }
+    if (!el) return;
 
     if (meta.version) {
         const versionEl = el.querySelector<HTMLElement>('#app-splash-version');
@@ -111,6 +138,7 @@ export function updateSplashMeta(meta: { brandName?: string | null; version?: st
     }
 
     refreshTagline(el);
+    refreshProgressLabel(el);
 }
 
 /** 更新启动阶段文案与进度（0-100） */
@@ -124,6 +152,7 @@ export function setSplashStage(stage: SplashStage, progress: number): void {
         if (stageEl.textContent !== next) stageEl.textContent = next;
     }
     refreshTagline(el);
+    refreshProgressLabel(el);
     updateProgress(el, progress);
 }
 
@@ -140,6 +169,7 @@ export function dismissSplash(): Promise<void> {
     if (!el || leaving) return Promise.resolve();
     leaving = true;
     updateProgress(el, 100);
+    refreshProgressLabel(el);
 
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const wait = Math.max(0, SPLASH_MIN_VISIBLE_MS - (now - shownAt));
@@ -151,6 +181,7 @@ export function dismissSplash(): Promise<void> {
                 resolve();
                 return;
             }
+            el.setAttribute('aria-hidden', 'true');
             el.classList.add('is-leaving');
             window.setTimeout(() => {
                 el.remove();

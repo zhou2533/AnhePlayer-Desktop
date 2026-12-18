@@ -38,6 +38,8 @@ export interface ISyncKVSchema {
     'migration.v1Completed': boolean;
     /** 启动画面开关镜像：供 mainWindow.html 首帧同步读取，避免关闭后仍闪现启动页 */
     'app.showSplashScreen': boolean;
+    /** 启动画面品牌名镜像：供 mainWindow.html 首帧展示自定义品牌，避免先闪默认名称 */
+    'app.showSplashBrandName': string;
 }
 
 /** 异步 KV Schema（IndexedDB） */

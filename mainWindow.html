@@ -82,9 +82,15 @@
                 width: clamp(76px, 11vh, 96px);
                 height: clamp(76px, 11vh, 96px);
                 border-radius: 26%;
-                background: linear-gradient(145deg, #5eead4 0%, #34d399 42%, #059669 100%);
+                background: linear-gradient(
+                    145deg,
+                    color-mix(in srgb, var(--color-fill-brand, #34d399) 58%, #ffffff 28%) 0%,
+                    var(--color-fill-brand, #34d399) 44%,
+                    color-mix(in srgb, var(--color-fill-brand, #34d399) 68%, #000000 24%) 100%
+                );
                 box-shadow:
-                    0 18px 48px rgba(16, 185, 129, 0.28),
+                    0 18px 48px
+                        color-mix(in srgb, var(--color-fill-brand, #10b981) 32%, transparent),
                     inset 0 1px 0 rgba(255, 255, 255, 0.45);
                 animation: splash-logo-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
             }
@@ -95,7 +101,11 @@
                 inset: -22%;
                 z-index: 0;
                 border-radius: 32%;
-                background: radial-gradient(circle, rgba(52, 211, 153, 0.35) 0%, transparent 68%);
+                background: radial-gradient(
+                    circle,
+                    color-mix(in srgb, var(--color-fill-brand, #34d399) 38%, transparent) 0%,
+                    transparent 68%
+                );
                 filter: blur(18px);
                 animation: splash-glow 2.8s ease-in-out infinite;
             }
@@ -321,12 +331,15 @@
     </head>
     <body>
         <div id="root"></div>
-        <div id="app-splash" class="app-splash">
+        <div id="app-splash" class="app-splash" aria-label="AnhePlayer">
             <div class="app-splash__content">
                 <div class="app-splash__logo" aria-hidden="true">
                     <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <circle cx="24" cy="43" r="11" fill="#ffffff" />
-                        <path d="M20 43L29 37.8V48.2L20 43Z" fill="#10b981" />
+                        <path
+                            d="M20 43L29 37.8V48.2L20 43Z"
+                            fill="var(--color-fill-brand, #10b981)"
+                        />
                         <path
                             d="M33 41V15.5C33 13.4 35 11.9 37 12.6L49.6 17.1C51.6 17.8 52.5 19.8 52 21.8L51.2 25.4C50.8 27.6 48.5 28.8 46.4 28L40 25.5V41H33Z"
                             fill="#ffffff"
@@ -340,7 +353,7 @@
                     role="progressbar"
                     aria-valuemin="0"
                     aria-valuemax="100"
-                    aria-valuenow="0"
+                    aria-valuenow="8"
                     aria-label="启动进度"
                 >
                     <div class="app-splash__progress-fill" id="app-splash-progress"></div>
@@ -358,6 +371,84 @@
                 <span class="app-splash__version" id="app-splash-version"></span>
             </div>
         </div>
+        <script>
+            // 首帧品牌名：读取上次同步的缓存，避免自定义品牌在 JS 配置加载前先闪默认名称。
+            (function () {
+                try {
+                    var cached = localStorage.getItem('app.showSplashBrandName');
+                    if (!cached) return;
+                    var brand = cached;
+                    try {
+                        brand = JSON.parse(cached);
+                    } catch (err) {
+                        // 兼容非 JSON 的历史值
+                    }
+                    if (typeof brand !== 'string' || !brand.trim()) return;
+                    brand = brand.trim();
+                    var brandEl = document.getElementById('app-splash-brand');
+                    if (brandEl) brandEl.textContent = brand;
+                    var splashEl = document.getElementById('app-splash');
+                    if (splashEl) splashEl.setAttribute('aria-label', brand);
+                } catch (err) {
+                    // localStorage 不可用时保持默认品牌
+                }
+            })();
+        </script>
+        <script>
+            // 模块脚本加载失败或长时间未执行时的兜底出口；正常启动由 index.tsx 的超时逻辑接管。
+            (function () {
+                function showTimeoutOverlay() {
+                    try {
+                        var root = document.getElementById('root');
+                        if (!root || root.children.length > 0) return;
+                        if (
+                            document.getElementById('boot-error-overlay') ||
+                            document.getElementById('boot-timeout-overlay')
+                        ) {
+                            return;
+                        }
+                        var overlay = document.createElement('div');
+                        overlay.id = 'boot-timeout-overlay';
+                        overlay.setAttribute('role', 'alert');
+                        overlay.style.cssText =
+                            'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;' +
+                            'align-items:center;justify-content:center;gap:12px;padding:32px;' +
+                            'background:#18181b;color:#f4f4f5;font:14px/1.6 system-ui,sans-serif;' +
+                            'text-align:center;border-radius:var(--window-radius, 12px);';
+                        var title = document.createElement('div');
+                        title.textContent = '启动时间较长';
+                        title.style.cssText = 'font-size:18px;font-weight:600;color:#fbbf24;';
+                        var desc = document.createElement('div');
+                        desc.textContent = '界面脚本尚未加载完成，请稍候重试或检查安装是否完整。';
+                        desc.style.cssText = 'color:#a1a1aa;max-width:420px;';
+                        var button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = '重新加载应用';
+                        button.style.cssText =
+                            'margin-top:8px;padding:8px 16px;border:none;border-radius:6px;' +
+                            'background:#3b82f6;color:#fff;cursor:pointer;';
+                        button.onclick = function () {
+                            window.location.reload();
+                        };
+                        overlay.appendChild(title);
+                        overlay.appendChild(desc);
+                        overlay.appendChild(button);
+                        (document.body || document.documentElement).appendChild(overlay);
+                        if (window.MutationObserver) {
+                            new MutationObserver(function () {
+                                if (root.children.length > 0) {
+                                    var current = document.getElementById('boot-timeout-overlay');
+                                    if (current) current.remove();
+                                }
+                            }).observe(root, { childList: true });
+                        }
+                    } catch (err) {
+                        // 兜底逻辑自身不能抛错
+                    }
+                }
+                window.setTimeout(showTimeoutOverlay, 22000);
+            })();
+        </script>
         <script type="module" src="/src/renderer/mainWindow/index.tsx"></script>
     </body>
 </html>
