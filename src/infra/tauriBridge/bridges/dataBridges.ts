@@ -80,7 +80,7 @@ export function registerDataBridges(): void {
         removeTask: (taskId: string) => downloadStore.removeTask(taskId),
         removeDownload: (platform: string, musicId: string, deleteFile?: boolean) =>
             downloadStore.removeDownload(platform, musicId, deleteFile),
-        retryTask: (taskId: string) => downloadStore.retryTask(taskId),
+        retryTask: (taskId: string, options?: any) => downloadStore.retryTask(taskId, options),
         pauseAll: () => downloadStore.pauseAll(),
         resumeAll: () => downloadStore.resumeAll(),
         getTasks: (page: number, pageSize: number) => downloadStore.getTasks(page, pageSize),

@@ -21,11 +21,17 @@ import { CONTEXT_BRIDGE_KEY as PLUGIN_KEY } from '@infra/pluginManager/common/co
 import { matchesPluginPlatform } from '@infra/pluginManager/common/mediaUtil';
 import { withLxTimeout } from '@infra/pluginManager/common/lxRuntime';
 import { CONTEXT_BRIDGE_KEY as APP_CONFIG_KEY } from '@infra/appConfig/common/constant';
+import { KUGOU_CONCEPT_SOURCE } from '@infra/kugouAccount/common/types';
+import {
+    isKugouConceptQualityAvailable,
+    KUGOU_CONCEPT_QUALITY_MISSING_MESSAGE,
+} from '@infra/kugouAccount/common/lxDownload';
 import type {
     IDownloadProgress,
     IDownloadTask,
     IDownloadTaskEvent,
     IAddDownloadParams,
+    IRetryDownloadOptions,
 } from '@appTypes/infra/downloadManager';
 import type { IMusicItemSlim } from '@appTypes/infra/musicSheet';
 import type { IGetMediaSourceResult } from '@appTypes/infra/pluginManager';
@@ -263,6 +269,9 @@ class DownloadStore {
         await this.refreshConfig();
         const data = await this.init();
         const musicItem = params.musicItem;
+        if (musicItem.platform === KUGOU_CONCEPT_SOURCE) {
+            throw new Error('酷狗概念版歌曲仅支持通过显式洛雪下载入口下载');
+        }
 
         const targetQuality =
             params.quality ?? this.config['download.defaultQuality'] ?? 'standard';
@@ -308,6 +317,8 @@ class DownloadStore {
             mediaSource: null,
             musicItemRaw: safeStringify(musicItem),
             error: null,
+            sourceHash: params.sourceHash ?? null,
+            ...(params.kugouConcept ? { kugouConcept: true } : {}),
             createdAt: now,
             updatedAt: now,
         };
@@ -372,7 +383,11 @@ class DownloadStore {
     private async fetchMediaSource(
         musicItem: IMusic.IMusicItem,
         quality: IMusic.IQualityKey,
+        options: { sourceHash?: string | null } = {},
     ): Promise<IGetMediaSourceResult | null> {
+        if (musicItem.platform === KUGOU_CONCEPT_SOURCE) {
+            throw new Error('酷狗概念版歌曲仅支持通过显式洛雪下载入口下载');
+        }
         const pluginMod = (window as any)[PLUGIN_KEY];
         if (!pluginMod) throw new Error('插件系统不可用');
         const plugins = (await pluginMod.getAllPlugins()) as IPlugin.IPluginDelegate[];
@@ -383,11 +398,19 @@ class DownloadStore {
                 p.supportedMethod?.includes('getMediaSource') &&
                 matchesPluginPlatform(p, musicItem.platform),
         );
-        const plugin =
-            matching.find((p) => p.sourceHash === activeSourceHash) ??
-            matching.find((p) => pluginMeta[p.hash]?.enabled !== false) ??
-            matching[0];
-        if (!plugin) throw new Error(`未找到平台插件：${musicItem.platform}`);
+        const plugin = options.sourceHash
+            ? matching.find(
+                  (p) =>
+                      (p.hash === options.sourceHash || p.sourceHash === options.sourceHash) &&
+                      pluginMeta[p.hash]?.enabled !== false,
+              )
+            : (matching.find((p) => p.sourceHash === activeSourceHash) ??
+              matching.find((p) => pluginMeta[p.hash]?.enabled !== false) ??
+              matching[0]);
+        if (!plugin) {
+            if (options.sourceHash) throw new Error('所选音源不可用，请重新选择音源');
+            throw new Error(`未找到平台插件：${musicItem.platform}`);
+        }
         return (await pluginMod.getMediaSource({
             hash: plugin.hash,
             musicItem,
@@ -548,6 +571,20 @@ class DownloadStore {
             }
         }
 
+        // 概念版歌曲先校验所选品质是否存在，不存在则直接失败，不自动降级
+        if (
+            task.kugouConcept &&
+            musicItem &&
+            !isKugouConceptQualityAvailable(musicItem, task.quality)
+        ) {
+            task.status = 'error';
+            task.error = KUGOU_CONCEPT_QUALITY_MISSING_MESSAGE;
+            task.updatedAt = Date.now();
+            this.file.scheduleSave();
+            this.emitTaskEvent({ task: cloneTask(task), type: 'error' });
+            return;
+        }
+
         // 2. 延迟获取媒体源（任务真正开始执行时才请求；失败自动重试一次，插件可能刚装好/处于瞬时空档）
         let sourceError = '';
         if (musicItem && !task.mediaSource) {
@@ -556,8 +593,13 @@ class DownloadStore {
                 if (attempt > 0) await delay(800);
                 if (this.isStale(task.id, generation)) return;
                 try {
-                    const source = await this.fetchMediaSource(musicItem, requestedQuality);
+                    const source = await this.fetchMediaSource(musicItem, requestedQuality, {
+                        sourceHash: task.sourceHash,
+                    });
                     if (source?.url) {
+                        if (task.kugouConcept && source.quality !== requestedQuality) {
+                            throw new Error(KUGOU_CONCEPT_QUALITY_MISSING_MESSAGE);
+                        }
                         if (source.quality && source.quality !== requestedQuality) {
                             const requestedRank = QUALITY_KEYS.indexOf(requestedQuality);
                             const actualRank = QUALITY_KEYS.indexOf(source.quality);
@@ -596,7 +638,12 @@ class DownloadStore {
         // 3. 无媒体源 → 标记错误
         if (!task.mediaSource) {
             task.status = 'error';
-            task.error = sourceError ? `无法获取歌曲源：${sourceError}` : '无法获取歌曲源';
+            task.error =
+                sourceError === KUGOU_CONCEPT_QUALITY_MISSING_MESSAGE
+                    ? sourceError
+                    : sourceError
+                      ? `无法获取歌曲源：${sourceError}`
+                      : '无法获取歌曲源';
             task.updatedAt = Date.now();
             this.file.scheduleSave();
             this.emitTaskEvent({ task: cloneTask(task), type: 'error' });
@@ -819,7 +866,7 @@ class DownloadStore {
         this.emitTaskEvent({ task: cloneTask(task), type: 'status-changed' });
     }
 
-    public async retryTask(taskId: string): Promise<void> {
+    public async retryTask(taskId: string, options?: IRetryDownloadOptions): Promise<void> {
         const data = await this.init();
         const task = data.tasks.find((t) => t.id === taskId);
         if (!task || task.status !== 'error') return;
@@ -828,6 +875,8 @@ class DownloadStore {
         if (task.tempPath) {
             await removePath(task.tempPath);
         }
+        if (options?.quality) task.quality = options.quality;
+        if (options?.sourceHash) task.sourceHash = options.sourceHash;
         task.mediaSource = null;
         task.status = 'pending';
         task.error = null;
